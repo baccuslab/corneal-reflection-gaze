@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: "corneal-reflection-gaze: single-camera gaze estimation from corneal reflections"
+message: "If you use this software, please cite the preprint below."
+type: software
+license: MIT
+version: 1.0.0
+repository-code: "https://github.com/baccuslab/corneal-reflection-gaze"
+authors: &authors
+  - {given-names: David D., family-names: Au}
+  - {given-names: Joshua B., family-names: Melander}
+  - {given-names: Javier C., family-names: Weddington}
+  - {given-names: Youssef, family-names: Faragalla}
+  - {given-names: Zaki, family-names: Alaoui}
+  - {given-names: Shenghua, family-names: Liu}
+  - {given-names: Qing, family-names: Xu}
+  - {given-names: Stephen A., family-names: Baccus}
+preferred-citation:
+  type: article
+  title: "Single-camera, calibration-free gaze estimation using corneal reflections"
+  authors: *authors
+  journal: bioRxiv
+  year: 2026
+  month: 6
+  doi: 10.64898/2026.06.08.731021
+  url: "https://doi.org/10.64898/2026.06.08.731021"

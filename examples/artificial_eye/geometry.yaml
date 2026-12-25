@@ -1,0 +1,37 @@
+# Rig used for the artificial-eye example. Positions in cm. E = eye, C = camera, F = fiducial LED.
+- coordinates:
+    x: 0.0
+    y: 0.0
+    z: 14.5
+  label: eye
+  tag: E
+- coordinates:
+    x: -1.75
+    y: 8.0
+    z: 23.5
+  label: ne
+  tag: F
+- coordinates:
+    x: -10.25
+    y: -3.875
+    z: 23.375
+  label: nw
+  tag: F
+- coordinates:
+    x: -1.00
+    y: 8.75
+    z: 10.625
+  label: se
+  tag: F
+- coordinates:
+    x: -10.5
+    y: -5.0
+    z: 10.375
+  label: sw
+  tag: F
+- coordinates:
+    x: -3.00
+    y: 3.25
+    z: 24.5
+  label: camera
+  tag: C

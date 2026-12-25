@@ -1,0 +1,38 @@
+# Example rig: positions in cm. x lateral, y depth (towards the display), z up from the table.
+# E = eye, C = camera, F = fiducial LED. Measure your own rig and replace these values.
+- coordinates:
+    x: 0.0
+    y: 0.0
+    z: 14.25
+  label: eye
+  tag: E
+- coordinates:
+    x: -2.07
+    y: 6.24
+    z: 24.25
+  label: ne
+  tag: F
+- coordinates:
+    x: -10.16
+    y: -3.55
+    z: 24.25
+  label: nw
+  tag: F
+- coordinates:
+    x: -1.4
+    y: 7.05
+    z: 11.75
+  label: se
+  tag: F
+- coordinates:
+    x: -11.91
+    y: -5.67
+    z: 11.75
+  label: sw
+  tag: F
+- coordinates:
+    x: -3.95
+    y: 3.97
+    z: 24.25
+  label: camera
+  tag: C

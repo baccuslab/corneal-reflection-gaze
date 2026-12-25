@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "corneal-reflection-gaze"
+description = "Single-camera gaze estimation from corneal reflections, with a graphical interface"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+authors = [
+    { name = "David D. Au" },
+    { name = "Joshua B. Melander" },
+    { name = "Javier C. Weddington" },
+    { name = "Youssef Faragalla" },
+    { name = "Zaki Alaoui" },
+    { name = "Shenghua Liu" },
+    { name = "Qing Xu" },
+    { name = "Stephen A. Baccus" },
+]
+keywords = ["eye tracking", "gaze estimation", "corneal reflection", "neuroscience", "mouse"]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+]
+dynamic = ["version"]
+dependencies = [
+    "numpy",
+    "scipy",
+    "h5py",
+    "matplotlib",
+    "opencv-python-headless", # the non-headless build bundles a conflicting Qt
+    "PyYAML",
+    "PyQt5==5.15.11", # 5.15.12 crashes on start-up on some Linux systems
+]
+
+[project.optional-dependencies]
+examples = ["jupyter"]
+test = ["pytest", "ruff"]
+
+[project.scripts]
+corneal-gaze = "corneal_gaze.app:main"
+
+[tool.setuptools]
+packages = ["corneal_gaze"]
+
+[tool.setuptools.dynamic]
+version = { attr = "corneal_gaze.__version__" }
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
