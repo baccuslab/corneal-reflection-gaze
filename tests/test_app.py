@@ -156,3 +156,88 @@ def test_gui_workflow(recording, tmp_path, monkeypatch):
     assert not errors
     window.close()
     app.processEvents()
+
+
+def test_remove_single_marks(recording, monkeypatch):
+    from PyQt5.QtCore import QPoint, Qt
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtWidgets import QApplication, QInputDialog
+
+    from corneal_gaze.app import create_window
+
+    path, marks, _ = recording
+    app = QApplication.instance() or QApplication([])
+    window = create_window()
+    window.show()
+    tab = window.centroids_tab
+    tab.load_video(str(path))
+    tab.canvas.draw()
+
+    def click_image(xy):
+        """A real mouse click on the canvas at an image position."""
+        tab.canvas.draw()
+        x, y = tab.axis.transData.transform(xy) / tab.canvas.device_pixel_ratio
+        QTest.mouseClick(tab.canvas, Qt.LeftButton, Qt.NoModifier, QPoint(round(x), round(tab.canvas.height() - y)))
+
+    def click_list(text):
+        item = next(i for i in map(tab.mark_list.item, range(tab.mark_list.count())) if i.text().startswith(text))
+        center = tab.mark_list.visualItemRect(item).center()
+        QTest.mouseClick(tab.mark_list.viewport(), Qt.LeftButton, Qt.NoModifier, center)
+
+    def mark_all():
+        for key, xy in ((Qt.Key_P, marks.pupil), (Qt.Key_C, marks.camera)):
+            tab.clicked = xy
+            QTest.keyClick(tab, key)
+        for name, xy in marks.leds.items():
+            monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, name=name, **k: (name, True)))
+            tab.clicked = xy
+            QTest.keyClick(tab, Qt.Key_F)
+
+    mark_all()
+    names = list(marks.leds)
+    QTest.keyClick(tab, Qt.Key_Delete)  # nothing selected: nothing may be removed
+    assert tab.pupil and tab.camera and list(tab.leds) == names
+
+    # Click a mark in the image, then press Delete.
+    click_image(marks.leds[names[0]])
+    assert tab._selected() == ("led", names[0])
+    QTest.keyClick(tab, Qt.Key_Delete)
+    assert list(tab.leds) == names[1:]
+    assert tab.pupil == marks.pupil and tab.camera == marks.camera
+    assert tab.reference_frame == 0
+
+    # A click away from every mark selects nothing.
+    click_image((2, 2))
+    assert tab._selected() is None and not tab.remove_button.isEnabled()
+
+    # Click a mark in the list, then press the button. Rows without a mark cannot be selected.
+    click_list("Pupil")
+    QTest.mouseClick(tab.remove_button, Qt.LeftButton)
+    assert tab.pupil is None and tab.camera == marks.camera
+    with pytest.raises(ValueError, match="pupil"):
+        tab.marks()
+    click_list("Pupil")
+    assert tab._selected() is None
+
+    # Keys must reach the tab after a list click even if a text field had the focus.
+    tab.frame_field.setFocus()
+    click_list("Camera")
+    assert not tab.frame_field.hasFocus()
+    QTest.keyClick(tab, Qt.Key_Backspace)
+    assert tab.camera is None
+
+    # A crop corner can be removed too; removing the last mark frees the reference frame.
+    tab.clicked = (5.0, 5.0)
+    QTest.keyClick(tab, Qt.Key_L)
+    click_list("Crop")
+    QTest.keyClick(tab, Qt.Key_Delete)
+    assert not tab.crop_corners
+    for name in names[1:]:
+        click_list(f"LED {name}")
+        QTest.keyClick(tab, Qt.Key_Delete)
+    assert not tab.leds and tab.reference_frame is None
+    tab.go_to_frame(3)
+    mark_all()
+    assert tab.reference_frame == 3 and tab.marks().leds == marks.leds
+    window.close()
+    app.processEvents()

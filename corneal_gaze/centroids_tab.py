@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QProgressDialog,
     QPushButton,
     QSlider,
@@ -39,8 +40,10 @@ from .widgets import VIDEO_FILTER, FrameReader, number_field, read_number, show_
 VIEWS = ("Raw", "Pupil DoG", "Pupil threshold", "LED DoG", "LED threshold")
 HELP = (
     "Click a point, then press:  P pupil · C camera LED · F fiducial LED · L / R crop corners.   "
-    "Views: 1 raw, 2-3 pupil, 4-5 LEDs.   ←/→ 1 frame, J/K 5 frames.   Esc clears all marks."
+    "To remove one mark, click it in the image or the list and press Delete. Esc clears all marks.   "
+    "Views: 1 raw, 2-3 pupil, 4-5 LEDs.   ←/→ 1 frame, J/K 5 frames."
 )
+SELECT_DISTANCE = 12  # screen pixels within which a click selects an existing mark
 PARAMETERS = (
     ("power", "power", "Exponent applied to the image before filtering"),
     ("small_sigma", "small gauss", "Sigma of the narrow Gaussian (px)"),
@@ -89,11 +92,20 @@ class CentroidsTab(QWidget):
         self.mark_list = QListWidget()
         self.mark_list.setFixedWidth(230)
         self.mark_list.setFocusPolicy(Qt.NoFocus)
+        self.mark_list.itemSelectionChanged.connect(self._selection_changed)
+        self.mark_list.itemClicked.connect(lambda item: self.setFocus())  # so that Delete reaches this tab
+        self.remove_button = QPushButton("Remove mark")
+        self.remove_button.setToolTip("Remove the selected mark (Delete)")
+        self.remove_button.setFocusPolicy(Qt.NoFocus)
+        self.remove_button.clicked.connect(self.remove_selected)
+        mark_column = QVBoxLayout()
+        mark_column.addWidget(self.mark_list, stretch=1)
+        mark_column.addWidget(self.remove_button)
         middle = QHBoxLayout()
         middle.addWidget(self.canvas, stretch=1)
         middle.addWidget(self.low_slider)
         middle.addWidget(self.high_slider)
-        middle.addWidget(self.mark_list)
+        middle.addLayout(mark_column)
 
         self.frame_slider = QSlider(Qt.Horizontal)
         self.frame_slider.setFocusPolicy(Qt.NoFocus)
@@ -227,6 +239,9 @@ class CentroidsTab(QWidget):
                 self.axis.annotate(name, xy, (6, 6), textcoords="offset points", color="yellow")
         if self.clicked is not None:
             self.axis.plot(*self.clicked, "+", color="lime", markersize=12)
+        selected = self._mark_positions().get(self._selected())
+        if selected is not None:
+            self.axis.plot(*selected, "o", color="lime", markersize=14, fillstyle="none", markeredgewidth=2)
         for x, y in self.crop_corners.values():
             self.axis.axvline(x, color="r")
             self.axis.axhline(y, color="r")
@@ -245,6 +260,7 @@ class CentroidsTab(QWidget):
         self.setFocus()
         if event.inaxes is self.axis and event.xdata is not None and self.reader is not None:
             self.clicked = (float(event.xdata), float(event.ydata))
+            self._select(self._mark_near(event.x, event.y))
             self.update_frame()
 
     def _mark(self, kind):
@@ -276,16 +292,85 @@ class CentroidsTab(QWidget):
         self._update_marks()
         self.update_frame()
 
+    def _mark_positions(self):
+        """Position of every existing mark, keyed by (kind, name)."""
+        positions = {("pupil", None): self.pupil, ("camera", None): self.camera}
+        positions.update({("led", name): xy for name, xy in self.leds.items()})
+        positions.update({("crop", corner): xy for corner, xy in self.crop_corners.items()})
+        return {key: xy for key, xy in positions.items() if xy is not None}
+
+    def _mark_near(self, x, y):
+        """The mark closest to a position on the canvas, or None if none is within reach."""
+        distances = {}
+        for key, xy in self._mark_positions().items():
+            mark_x, mark_y = self.axis.transData.transform(xy)
+            distances[key] = ((mark_x - x) ** 2 + (mark_y - y) ** 2) ** 0.5
+        nearest = min(distances, key=distances.get, default=None)
+        return nearest if nearest is not None and distances[nearest] <= SELECT_DISTANCE else None
+
+    def _selected(self):
+        items = self.mark_list.selectedItems()
+        return items[0].data(Qt.UserRole) if items else None
+
+    def _select(self, key):
+        """Select a mark in the list; None clears the selection."""
+        self.mark_list.blockSignals(True)
+        self.mark_list.clearSelection()
+        for row in range(self.mark_list.count()):
+            item = self.mark_list.item(row)
+            if key is not None and item.data(Qt.UserRole) == key:
+                item.setSelected(True)
+        self.mark_list.blockSignals(False)
+        self.remove_button.setEnabled(self._selected() is not None)
+
+    def _selection_changed(self):
+        self.remove_button.setEnabled(self._selected() is not None)
+        self.update_frame()
+
+    def remove_selected(self):
+        """Remove the selected mark and leave the others in place."""
+        key = self._selected()
+        if key is None:
+            self.status.setText("Click a mark in the image or the list first.")
+            return
+        kind, name = key
+        if kind == "led":
+            del self.leds[name]
+        elif kind == "crop":
+            del self.crop_corners[name]
+        else:
+            setattr(self, kind, None)
+        if self.pupil is None and self.camera is None and not self.leds:
+            self.reference_frame = None  # nothing left, so any frame can be marked next
+        label = {"pupil": "the pupil mark", "camera": "the camera LED mark"}.get(kind)
+        self.status.setText(f"Removed {label or (f'LED {name}' if kind == 'led' else f'the {name} crop corner')}.")
+        self._update_marks()
+        self.update_frame()
+
     def _update_marks(self):
+        self.mark_list.blockSignals(True)
         self.mark_list.clear()
-        frame = "none yet" if self.reference_frame is None else self.reference_frame
-        self.mark_list.addItem(f"Reference frame: {frame}")
-        for label, xy in (("Pupil (P)", self.pupil), ("Camera LED (C)", self.camera)):
-            self.mark_list.addItem(f"{label}: " + ("not marked" if xy is None else "({:.0f}, {:.0f})".format(*xy)))
-        for name, xy in self.leds.items():
-            self.mark_list.addItem("LED {} (F): ({:.0f}, {:.0f})".format(name, *xy))
+
+        def add(text, key=None):
+            item = QListWidgetItem(text)
+            item.setData(Qt.UserRole, key)
+            if key is None:
+                item.setFlags(Qt.ItemIsEnabled)  # information only, cannot be selected
+            self.mark_list.addItem(item)
+
+        add(f"Reference frame: {'none yet' if self.reference_frame is None else self.reference_frame}")
+        titles = {"pupil": "Pupil (P)", "camera": "Camera LED (C)"}
+        positions = self._mark_positions()
+        for kind, title in titles.items():
+            if (kind, None) not in positions:
+                add(f"{title}: not marked")
+        for (kind, name), (x, y) in positions.items():
+            title = titles.get(kind) or (f"LED {name} (F)" if kind == "led" else f"Crop {name}")
+            add(f"{title}: ({x:.0f}, {y:.0f})", (kind, name))
         if len(self.leds) < 2:
-            self.mark_list.addItem("Mark at least 2 LEDs (F)")
+            add("Mark at least 2 LEDs (F)")
+        self.mark_list.blockSignals(False)
+        self.remove_button.setEnabled(False)
 
     def keyPressEvent(self, event):
         key = event.key()
@@ -304,7 +389,10 @@ class CentroidsTab(QWidget):
                 return
             self.crop_corners["upper left" if key == Qt.Key_L else "lower right"] = self.clicked
             self.clicked = None
+            self._update_marks()
             self.update_frame()
+        elif key in (Qt.Key_Delete, Qt.Key_Backspace):
+            self.remove_selected()
         elif key == Qt.Key_Escape:
             self._clear_marks()
             self.crop_corners = {}
